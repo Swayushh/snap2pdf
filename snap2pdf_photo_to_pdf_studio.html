@@ -1,0 +1,894 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Snap2PDF — Instant Photo to PDF Converter</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- jsPDF Library -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- Google Fonts: Plus Jakarta Sans & Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
+
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        display: ['Plus Jakarta Sans', 'sans-serif'],
+                    },
+                    colors: {
+                        brand: {
+                            50: '#eef2ff',
+                            100: '#e0e7ff',
+                            400: '#818cf8',
+                            500: '#6366f1',
+                            600: '#4f46e5',
+                        }
+                    },
+                    animation: {
+                        'pulse-slow': 'pulse 6s cubic-bezier(0.4, 0, 0.6, 1) infinite',
+                        'float': 'float 3s ease-in-out infinite',
+                    },
+                    keyframes: {
+                        float: {
+                            '0%, 100%': { transform: 'translateY(0)' },
+                            '50%': { transform: 'translateY(-6px)' },
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        /* Subtle custom scrollbar & glassmorphic utilities */
+        body {
+            background-color: #090d16;
+            color: #f8fafc;
+            overflow-x: hidden;
+        }
+        .glass-panel {
+            background: rgba(15, 23, 42, 0.65);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+        }
+        .glass-card {
+            background: rgba(30, 41, 59, 0.45);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.07);
+            transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+        .glass-card:hover {
+            border-color: rgba(99, 102, 241, 0.4);
+            background: rgba(30, 41, 59, 0.7);
+            transform: translateY(-2px);
+        }
+        .dragging-card {
+            opacity: 0.45;
+            transform: scale(0.97);
+            border: 1px dashed #818cf8 !important;
+        }
+        .drag-over-card {
+            border-color: #6366f1 !important;
+            box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.35);
+        }
+        /* Checkerboard pattern for transparent PNG previews */
+        .transparency-bg {
+            background-image: linear-gradient(45deg, #1e293b 25%, transparent 25%),
+                              linear-gradient(-45deg, #1e293b 25%, transparent 25%),
+                              linear-gradient(45deg, transparent 75%, #1e293b 75%),
+                              linear-gradient(-45deg, transparent 75%, #1e293b 75%);
+            background-size: 16px 16px;
+            background-position: 0 0, 0 8px, 8px -8px, -8px 0px;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col relative selection:bg-indigo-500 selection:text-white">
+
+    <!-- Ambient Background Glows -->
+    <div class="fixed inset-0 overflow-hidden pointer-events-none z-0">
+        <div class="absolute -top-32 -left-32 w-96 h-96 bg-indigo-600/20 rounded-full blur-[120px] animate-pulse-slow"></div>
+        <div class="absolute top-1/3 -right-32 w-[28rem] h-[28rem] bg-cyan-500/15 rounded-full blur-[130px] animate-pulse-slow"></div>
+        <div class="absolute -bottom-32 left-1/3 w-96 h-96 bg-purple-600/15 rounded-full blur-[120px]"></div>
+    </div>
+
+    <!-- Header -->
+    <header class="relative z-10 w-full border-b border-white/5 bg-slate-950/40 backdrop-blur-md">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+            <!-- Brand Logo -->
+            <div class="flex items-center gap-3">
+                <div class="w-9 h-9 rounded-xl bg-gradient-to-tr from-indigo-500 via-purple-500 to-cyan-400 flex items-center justify-center shadow-lg shadow-indigo-500/25">
+                    <i data-lucide="file-image" class="w-5 h-5 text-white"></i>
+                </div>
+                <span class="font-display font-bold text-xl tracking-tight bg-gradient-to-r from-white via-slate-200 to-slate-400 bg-clip-text text-transparent">
+                    Snap2PDF
+                </span>
+            </div>
+
+            <!-- Privacy Badge -->
+            <div class="flex items-center gap-2 px-3 py-1.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-300 text-xs font-medium">
+                <i data-lucide="shield-check" class="w-3.5 h-3.5 text-emerald-400"></i>
+                <span class="hidden sm:inline">100% Private • Processed Locally in Browser</span>
+                <span class="sm:hidden">100% Local & Private</span>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="relative z-10 flex-grow max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12">
+
+        <!-- Hero Section (Always visible, compact when files loaded) -->
+        <div id="heroHeader" class="text-center max-w-2xl mx-auto mb-8 transition-all duration-300">
+            <h1 class="font-display font-extrabold text-3xl sm:text-5xl tracking-tight text-white mb-3 leading-tight">
+                Turn your photos into a <span class="bg-gradient-to-r from-indigo-400 via-purple-400 to-cyan-400 bg-clip-text text-transparent">crisp PDF</span> in seconds.
+            </h1>
+            <p class="text-slate-400 text-sm sm:text-base">
+                Drag, reorder, rotate, and customize page margins effortlessly. Zero uploads, zero watermarks, instant download.
+            </p>
+        </div>
+
+        <!-- Hidden File Input -->
+        <input type="file" id="fileInput" accept="image/jpeg, image/png, image/webp" multiple class="hidden">
+
+        <!-- EMPTY STATE: Large Dropzone -->
+        <div id="emptyDropzone" class="max-w-3xl mx-auto">
+            <div id="dropArea" class="glass-panel rounded-3xl p-8 sm:p-14 border-2 border-dashed border-slate-700/80 hover:border-indigo-500/70 transition-all duration-300 cursor-pointer group text-center relative overflow-hidden">
+                <!-- Subtle hover radial gradient -->
+                <div class="absolute inset-0 bg-gradient-to-b from-indigo-500/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none"></div>
+
+                <div class="w-16 h-16 sm:w-20 sm:h-20 mx-auto mb-6 rounded-2xl bg-slate-800/90 border border-white/10 flex items-center justify-center shadow-xl group-hover:scale-105 group-hover:border-indigo-500/40 transition-all duration-300 animate-float">
+                    <i data-lucide="upload-cloud" class="w-8 h-8 sm:w-10 sm:h-10 text-indigo-400 group-hover:text-indigo-300"></i>
+                </div>
+
+                <h2 class="font-display font-bold text-xl sm:text-2xl text-white mb-2">
+                    Drop your photos here
+                </h2>
+                <p class="text-slate-400 text-sm sm:text-base mb-6 max-w-md mx-auto">
+                    or click anywhere in this box to browse from your device
+                </p>
+
+                <button type="button" class="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-gradient-to-r from-indigo-500 to-purple-600 hover:from-indigo-400 hover:to-purple-500 text-white font-semibold text-sm shadow-lg shadow-indigo-500/25 transition-all active:scale-95">
+                    <i data-lucide="folder-plus" class="w-4 h-4"></i>
+                    Select Photos
+                </button>
+
+                <!-- Supported Format Badges -->
+                <div class="mt-8 pt-6 border-t border-white/5 flex flex-wrap items-center justify-center gap-2 text-xs text-slate-400">
+                    <span>Supported formats:</span>
+                    <span class="px-2.5 py-1 rounded-md bg-slate-800/80 border border-white/10 font-mono text-slate-300">JPG</span>
+                    <span class="px-2.5 py-1 rounded-md bg-slate-800/80 border border-white/10 font-mono text-slate-300">PNG</span>
+                    <span class="px-2.5 py-1 rounded-md bg-slate-800/80 border border-white/10 font-mono text-slate-300">WEBP</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- WORKSPACE STATE: Image Queue + PDF Settings Panel -->
+        <div id="workspace" class="hidden grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+
+            <!-- Left Column (8 cols): Image Queue -->
+            <div class="lg:col-span-8 space-y-4">
+                <!-- Queue Toolbar -->
+                <div class="glass-panel rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+                    <div class="flex items-center gap-3">
+                        <span class="inline-flex items-center justify-center px-3 py-1 rounded-lg bg-indigo-500/15 border border-indigo-500/30 text-indigo-300 font-display font-bold text-sm">
+                            <span id="photoCount">0</span>&nbsp;Photos
+                        </span>
+                        <span class="text-xs text-slate-400 hidden sm:inline">
+                            Drag cards or use arrows to reorder PDF pages
+                        </span>
+                    </div>
+
+                    <div class="flex items-center gap-2">
+                        <button id="addMoreBtn" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-white/10 text-slate-200 text-xs sm:text-sm font-medium transition-all active:scale-95">
+                            <i data-lucide="plus" class="w-4 h-4 text-indigo-400"></i>
+                            Add More
+                        </button>
+                        <button id="clearAllBtn" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/20 text-rose-300 text-xs sm:text-sm font-medium transition-all active:scale-95">
+                            <i data-lucide="trash-2" class="w-4 h-4"></i>
+                            Clear All
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Dropzone Hint Strip when dragging files over workspace -->
+                <div id="workspaceDropOverlay" class="hidden rounded-2xl border-2 border-dashed border-indigo-400 bg-indigo-500/10 p-6 text-center text-indigo-200 font-medium text-sm">
+                    Release to append photos to your PDF queue
+                </div>
+
+                <!-- Image Grid -->
+                <div id="imageGrid" class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
+                    <!-- Dynamic Image Cards injected here -->
+                </div>
+            </div>
+
+            <!-- Right Column (4 cols): Sticky PDF Customization Panel -->
+            <div class="lg:col-span-4 lg:sticky lg:top-6">
+                <div class="glass-panel rounded-3xl p-6 space-y-6 shadow-2xl">
+                    <div class="flex items-center gap-2.5 pb-4 border-b border-white/10">
+                        <div class="w-8 h-8 rounded-lg bg-indigo-500/20 flex items-center justify-center text-indigo-400">
+                            <i data-lucide="sliders-horizontal" class="w-4 h-4"></i>
+                        </div>
+                        <h3 class="font-display font-bold text-lg text-white">PDF Settings</h3>
+                    </div>
+
+                    <!-- Output Filename -->
+                    <div class="space-y-2">
+                        <label for="pdfFilename" class="block text-xs font-semibold uppercase tracking-wider text-slate-400">
+                            Output Filename
+                        </label>
+                        <div class="relative flex items-center">
+                            <input type="text" id="pdfFilename" value="converted-photos" placeholder="converted-photos"
+                                class="w-full bg-slate-900/80 border border-white/10 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 rounded-xl pl-3.5 pr-12 py-2.5 text-sm text-white placeholder-slate-500 outline-none transition-all">
+                            <span class="absolute right-3.5 text-xs font-mono text-slate-400 select-none">.pdf</span>
+                        </div>
+                    </div>
+
+                    <!-- Page Size -->
+                    <div class="space-y-2">
+                        <label class="block text-xs font-semibold uppercase tracking-wider text-slate-400">
+                            Page Size
+                        </label>
+                        <div class="grid grid-cols-3 gap-2" id="pageSizeGroup">
+                            <button type="button" data-value="fit" class="setting-btn active py-2.5 px-2 rounded-xl text-xs font-semibold border transition-all text-center">
+                                Fit Image
+                            </button>
+                            <button type="button" data-value="a4" class="setting-btn py-2.5 px-2 rounded-xl text-xs font-semibold border transition-all text-center">
+                                A4
+                            </button>
+                            <button type="button" data-value="letter" class="setting-btn py-2.5 px-2 rounded-xl text-xs font-semibold border transition-all text-center">
+                                US Letter
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Orientation -->
+                    <div class="space-y-2" id="orientationSection">
+                        <div class="flex items-center justify-between">
+                            <label class="block text-xs font-semibold uppercase tracking-wider text-slate-400">
+                                Orientation
+                            </label>
+                            <span id="orientationHint" class="text-[11px] text-indigo-400 hidden">Auto-matched to image</span>
+                        </div>
+                        <div class="grid grid-cols-3 gap-2" id="orientationGroup">
+                            <button type="button" data-value="auto" class="setting-btn active py-2.5 px-2 rounded-xl text-xs font-semibold border transition-all flex items-center justify-center gap-1">
+                                <i data-lucide="sparkles" class="w-3.5 h-3.5"></i> Auto
+                            </button>
+                            <button type="button" data-value="portrait" class="setting-btn py-2.5 px-2 rounded-xl text-xs font-semibold border transition-all flex items-center justify-center gap-1">
+                                <i data-lucide="smartphone" class="w-3.5 h-3.5"></i> Portrait
+                            </button>
+                            <button type="button" data-value="landscape" class="setting-btn py-2.5 px-2 rounded-xl text-xs font-semibold border transition-all flex items-center justify-center gap-1">
+                                <i data-lucide="tablet" class="w-3.5 h-3.5"></i> Landscape
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Page Margin -->
+                    <div class="space-y-2">
+                        <label class="block text-xs font-semibold uppercase tracking-wider text-slate-400">
+                            Page Margin
+                        </label>
+                        <div class="grid grid-cols-3 gap-2" id="marginGroup">
+                            <button type="button" data-value="0" class="setting-btn active py-2.5 px-2 rounded-xl text-xs font-semibold border transition-all text-center">
+                                None (0mm)
+                            </button>
+                            <button type="button" data-value="10" class="setting-btn py-2.5 px-2 rounded-xl text-xs font-semibold border transition-all text-center">
+                                Small (10mm)
+                            </button>
+                            <button type="button" data-value="20" class="setting-btn py-2.5 px-2 rounded-xl text-xs font-semibold border transition-all text-center">
+                                Medium (20mm)
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Generate & Download CTA -->
+                    <div class="pt-2">
+                        <button id="convertBtn" type="button" class="w-full py-3.5 px-6 rounded-2xl bg-gradient-to-r from-indigo-500 via-purple-500 to-cyan-500 hover:from-indigo-400 hover:via-purple-400 hover:to-cyan-400 text-white font-display font-bold text-base shadow-xl shadow-indigo-500/25 transition-all active:scale-[0.98] flex items-center justify-center gap-2.5 cursor-pointer">
+                            <i data-lucide="download" class="w-5 h-5"></i>
+                            <span id="convertBtnText">Convert & Download PDF</span>
+                        </button>
+
+                        <!-- Progress Bar (Hidden until converting) -->
+                        <div id="progressContainer" class="hidden mt-4 space-y-1.5">
+                            <div class="flex justify-between text-xs text-slate-400">
+                                <span id="progressLabel">Building PDF pages...</span>
+                                <span id="progressPercent">0%</span>
+                            </div>
+                            <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
+                                <div id="progressBar" class="h-full bg-gradient-to-r from-indigo-500 to-cyan-400 transition-all duration-200 w-0"></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- Toast Notification Container (Replaces alert/confirm) -->
+    <div id="toastContainer" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+    <!-- Custom Confirmation Modal for Clear All -->
+    <div id="confirmModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/70 backdrop-blur-sm p-4">
+        <div class="glass-panel rounded-2xl max-w-sm w-full p-6 border border-white/10 shadow-2xl space-y-4">
+            <div class="flex items-center gap-3 text-rose-400">
+                <div class="w-10 h-10 rounded-xl bg-rose-500/15 flex items-center justify-center">
+                    <i data-lucide="alert-triangle" class="w-5 h-5"></i>
+                </div>
+                <h4 class="font-display font-bold text-lg text-white">Clear all photos?</h4>
+            </div>
+            <p class="text-sm text-slate-400">
+                This will remove all uploaded images from your current queue. You can always add them again later.
+            </p>
+            <div class="flex items-center justify-end gap-2 pt-2">
+                <button id="cancelClearBtn" type="button" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-sm font-medium transition-colors">
+                    Cancel
+                </button>
+                <button id="confirmClearBtn" type="button" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-sm font-semibold transition-colors">
+                    Yes, Clear All
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * Snap2PDF Application Logic
+         * Handles client-side image loading, rotation, drag-and-drop reordering,
+         * and multi-page PDF synthesis via jsPDF.
+         */
+        document.addEventListener('DOMContentLoaded', () => {
+            // Initialize Lucide icons
+            lucide.createIcons();
+
+            // Application State
+            const state = {
+                images: [], // Array of { id, name, sizeStr, width, height, dataUrl, rotation }
+                settings: {
+                    pageSize: 'fit',      // 'fit' | 'a4' | 'letter'
+                    orientation: 'auto',  // 'auto' | 'portrait' | 'landscape'
+                    margin: 0             // 0 | 10 | 20 (in mm)
+                },
+                dragSrcIndex: null
+            };
+
+            // DOM Elements
+            const fileInput = document.getElementById('fileInput');
+            const emptyDropzone = document.getElementById('emptyDropzone');
+            const dropArea = document.getElementById('dropArea');
+            const workspace = document.getElementById('workspace');
+            const heroHeader = document.getElementById('heroHeader');
+            const imageGrid = document.getElementById('imageGrid');
+            const photoCount = document.getElementById('photoCount');
+            const addMoreBtn = document.getElementById('addMoreBtn');
+            const clearAllBtn = document.getElementById('clearAllBtn');
+            const convertBtn = document.getElementById('convertBtn');
+            const convertBtnText = document.getElementById('convertBtnText');
+            const pdfFilename = document.getElementById('pdfFilename');
+            const progressContainer = document.getElementById('progressContainer');
+            const progressBar = document.getElementById('progressBar');
+            const progressPercent = document.getElementById('progressPercent');
+            const progressLabel = document.getElementById('progressLabel');
+            const confirmModal = document.getElementById('confirmModal');
+            const cancelClearBtn = document.getElementById('cancelClearBtn');
+            const confirmClearBtn = document.getElementById('confirmClearBtn');
+            const workspaceDropOverlay = document.getElementById('workspaceDropOverlay');
+
+            // --- Utility: Show Toast Message ---
+            function showToast(message, type = 'info') {
+                const toast = document.createElement('div');
+                const colors = {
+                    info: 'bg-slate-900/95 border-indigo-500/40 text-slate-100',
+                    success: 'bg-emerald-950/95 border-emerald-500/40 text-emerald-200',
+                    error: 'bg-rose-950/95 border-rose-500/40 text-rose-200'
+                };
+                const icons = {
+                    info: 'info',
+                    success: 'check-circle-2',
+                    error: 'alert-circle'
+                };
+
+                toast.className = `pointer-events-auto flex items-center gap-2.5 px-4 py-3 rounded-xl border shadow-xl backdrop-blur-md text-sm font-medium transform transition-all duration-300 translate-y-2 opacity-0 ${colors[type]}`;
+                toast.innerHTML = `<i data-lucide="${icons[type]}" class="w-4 h-4 shrink-0"></i><span>${message}</span>`;
+
+                document.getElementById('toastContainer').appendChild(toast);
+                lucide.createIcons({ root: toast });
+
+                requestAnimationFrame(() => {
+                    toast.classList.remove('translate-y-2', 'opacity-0');
+                });
+
+                setTimeout(() => {
+                    toast.classList.add('opacity-0', 'translate-y-2');
+                    setTimeout(() => toast.remove(), 300);
+                }, 3200);
+            }
+
+            // --- Utility: Format File Size ---
+            function formatBytes(bytes) {
+                if (bytes === 0) return '0 B';
+                const k = 1024;
+                const sizes = ['B', 'KB', 'MB', 'GB'];
+                const i = Math.floor(Math.log(bytes) / Math.log(k));
+                return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
+            }
+
+            // --- File Ingestion & Reading ---
+            async function handleFiles(fileList) {
+                const validTypes = ['image/jpeg', 'image/png', 'image/webp'];
+                const files = Array.from(fileList);
+                let addedCount = 0;
+                let skippedCount = 0;
+
+                for (const file of files) {
+                    if (!validTypes.includes(file.type)) {
+                        skippedCount++;
+                        continue;
+                    }
+
+                    try {
+                        const imgObj = await readImageFile(file);
+                        state.images.push(imgObj);
+                        addedCount++;
+                    } catch (err) {
+                        console.error('Error loading image:', err);
+                        skippedCount++;
+                    }
+                }
+
+                if (skippedCount > 0) {
+                    showToast(`Skipped ${skippedCount} unsupported file(s). Use JPG, PNG, or WEBP.`, 'error');
+                }
+                if (addedCount > 0) {
+                    showToast(`Added ${addedCount} photo${addedCount > 1 ? 's' : ''} to queue`, 'success');
+                    renderWorkspace();
+                }
+                fileInput.value = '';
+            }
+
+            function readImageFile(file) {
+                return new Promise((resolve, reject) => {
+                    const reader = new FileReader();
+                    reader.onload = (e) => {
+                        const img = new Image();
+                        img.onload = () => {
+                            resolve({
+                                id: 'img_' + Date.now() + '_' + Math.random().toString(36).substring(2, 9),
+                                name: file.name,
+                                sizeStr: formatBytes(file.size),
+                                width: img.naturalWidth,
+                                height: img.naturalHeight,
+                                dataUrl: e.target.result,
+                                rotation: 0 // 0, 90, 180, 270
+                            });
+                        };
+                        img.onerror = reject;
+                        img.src = e.target.result;
+                    };
+                    reader.onerror = reject;
+                    reader.readAsDataURL(file);
+                });
+            }
+
+            // --- Drag & Drop Handlers (Empty Dropzone & Global Window) ---
+            dropArea.addEventListener('click', () => fileInput.click());
+            addMoreBtn.addEventListener('click', () => fileInput.click());
+            fileInput.addEventListener('change', (e) => handleFiles(e.target.files));
+
+            ['dragenter', 'dragover'].forEach(evtName => {
+                dropArea.addEventListener(evtName, (e) => {
+                    e.preventDefault();
+                    dropArea.classList.add('border-indigo-400', 'bg-indigo-500/10');
+                });
+            });
+
+            ['dragleave', 'drop'].forEach(evtName => {
+                dropArea.addEventListener(evtName, (e) => {
+                    e.preventDefault();
+                    dropArea.classList.remove('border-indigo-400', 'bg-indigo-500/10');
+                });
+            });
+
+            dropArea.addEventListener('drop', (e) => {
+                if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+                    handleFiles(e.dataTransfer.files);
+                }
+            });
+
+            // Allow dropping external files onto the workspace when already populated
+            window.addEventListener('dragover', (e) => {
+                if (e.dataTransfer.types && e.dataTransfer.types.includes('Files')) {
+                    e.preventDefault();
+                    if (state.images.length > 0) {
+                        workspaceDropOverlay.classList.remove('hidden');
+                    }
+                }
+            });
+
+            window.addEventListener('dragleave', (e) => {
+                if (e.relatedTarget === null) {
+                    workspaceDropOverlay.classList.add('hidden');
+                }
+            });
+
+            window.addEventListener('drop', (e) => {
+                workspaceDropOverlay.classList.add('hidden');
+                if (e.dataTransfer.files && e.dataTransfer.files.length > 0 && state.images.length > 0) {
+                    e.preventDefault();
+                    handleFiles(e.dataTransfer.files);
+                }
+            });
+
+            // --- Render Image Queue & Toggle Views ---
+            function renderWorkspace() {
+                if (state.images.length === 0) {
+                    emptyDropzone.classList.remove('hidden');
+                    workspace.classList.add('hidden');
+                    workspace.classList.remove('grid');
+                    heroHeader.classList.remove('mb-6');
+                    heroHeader.classList.add('mb-8');
+                    return;
+                }
+
+                emptyDropzone.classList.add('hidden');
+                workspace.classList.remove('hidden');
+                workspace.classList.add('grid');
+                photoCount.textContent = state.images.length;
+
+                imageGrid.innerHTML = '';
+
+                state.images.forEach((item, index) => {
+                    const isRotatedSideways = item.rotation % 180 !== 0;
+                    const displayW = isRotatedSideways ? item.height : item.width;
+                    const displayH = isRotatedSideways ? item.width : item.height;
+
+                    const card = document.createElement('div');
+                    card.className = 'glass-card rounded-2xl p-3 flex flex-col justify-between relative group select-none';
+                    card.setAttribute('draggable', 'true');
+                    card.dataset.index = index;
+
+                    card.innerHTML = `
+                        <!-- Top Badges: Page Number & Drag Handle -->
+                        <div class="flex items-center justify-between mb-2.5">
+                            <span class="px-2.5 py-1 rounded-lg bg-indigo-500/20 border border-indigo-500/30 text-indigo-300 font-display font-bold text-xs">
+                                Page ${index + 1}
+                            </span>
+                            <div class="flex items-center gap-1 text-slate-400">
+                                <span class="text-[11px] font-mono bg-slate-900/70 px-2 py-0.5 rounded-md border border-white/5">
+                                    ${displayW}×${displayH}
+                                </span>
+                                <span class="cursor-grab active:cursor-grabbing p-1 hover:text-white" title="Drag to reorder">
+                                    <i data-lucide="grip-vertical" class="w-4 h-4"></i>
+                                </span>
+                            </div>
+                        </div>
+
+                        <!-- Image Thumbnail Preview -->
+                        <div class="relative w-full h-44 rounded-xl overflow-hidden transparency-bg border border-white/5 flex items-center justify-center mb-3 bg-slate-950/60">
+                            <img src="${item.dataUrl}" alt="${item.name}"
+                                style="transform: rotate(${item.rotation}deg);"
+                                class="max-w-full max-h-full object-contain transition-transform duration-300 pointer-events-none">
+                        </div>
+
+                        <!-- File Metadata -->
+                        <div class="mb-3 px-0.5">
+                            <p class="text-xs font-medium text-slate-200 truncate" title="${item.name}">
+                                ${item.name}
+                            </p>
+                            <p class="text-[11px] text-slate-400 mt-0.5">
+                                ${item.sizeStr} ${item.rotation > 0 ? `• Rotated ${item.rotation}°` : ''}
+                            </p>
+                        </div>
+
+                        <!-- Card Actions: Move Left/Right, Rotate, Delete -->
+                        <div class="flex items-center justify-between pt-2.5 border-t border-white/5 gap-1">
+                            <div class="flex items-center gap-1">
+                                <button type="button" data-action="prev" ${index === 0 ? 'disabled' : ''}
+                                    class="p-2 rounded-lg bg-slate-800/80 hover:bg-slate-700 disabled:opacity-30 disabled:pointer-events-none text-slate-300 transition-colors" title="Move Earlier">
+                                    <i data-lucide="arrow-left" class="w-3.5 h-3.5"></i>
+                                </button>
+                                <button type="button" data-action="next" ${index === state.images.length - 1 ? 'disabled' : ''}
+                                    class="p-2 rounded-lg bg-slate-800/80 hover:bg-slate-700 disabled:opacity-30 disabled:pointer-events-none text-slate-300 transition-colors" title="Move Later">
+                                    <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
+                                </button>
+                            </div>
+
+                            <div class="flex items-center gap-1">
+                                <button type="button" data-action="rotate"
+                                    class="p-2 rounded-lg bg-slate-800/80 hover:bg-indigo-500/20 hover:text-indigo-300 text-slate-300 transition-colors" title="Rotate 90° Clockwise">
+                                    <i data-lucide="rotate-cw" class="w-3.5 h-3.5"></i>
+                                </button>
+                                <button type="button" data-action="delete"
+                                    class="p-2 rounded-lg bg-slate-800/80 hover:bg-rose-500/20 hover:text-rose-300 text-slate-300 transition-colors" title="Remove Image">
+                                    <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                                </button>
+                            </div>
+                        </div>
+                    `;
+
+                    // Card Button Listeners
+                    card.querySelector('[data-action="prev"]').addEventListener('click', () => moveImage(index, index - 1));
+                    card.querySelector('[data-action="next"]').addEventListener('click', () => moveImage(index, index + 1));
+                    card.querySelector('[data-action="rotate"]').addEventListener('click', () => rotateImage(index));
+                    card.querySelector('[data-action="delete"]').addEventListener('click', () => removeImage(index));
+
+                    // Card Drag & Drop Reordering Listeners
+                    card.addEventListener('dragstart', (e) => {
+                        state.dragSrcIndex = index;
+                        card.classList.add('dragging-card');
+                        e.dataTransfer.effectAllowed = 'move';
+                        e.dataTransfer.setData('text/plain', index);
+                    });
+
+                    card.addEventListener('dragend', () => {
+                        card.classList.remove('dragging-card');
+                        document.querySelectorAll('.glass-card').forEach(c => c.classList.remove('drag-over-card'));
+                    });
+
+                    card.addEventListener('dragover', (e) => {
+                        e.preventDefault();
+                        if (state.dragSrcIndex !== null && state.dragSrcIndex !== index) {
+                            card.classList.add('drag-over-card');
+                        }
+                    });
+
+                    card.addEventListener('dragleave', () => {
+                        card.classList.remove('drag-over-card');
+                    });
+
+                    card.addEventListener('drop', (e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        card.classList.remove('drag-over-card');
+                        if (state.dragSrcIndex !== null && state.dragSrcIndex !== index) {
+                            moveImage(state.dragSrcIndex, index);
+                            state.dragSrcIndex = null;
+                        }
+                    });
+
+                    imageGrid.appendChild(card);
+                });
+
+                lucide.createIcons({ root: imageGrid });
+            }
+
+            // --- Queue Manipulation Actions ---
+            function moveImage(fromIndex, toIndex) {
+                if (toIndex < 0 || toIndex >= state.images.length) return;
+                const [moved] = state.images.splice(fromIndex, 1);
+                state.images.splice(toIndex, 0, moved);
+                renderWorkspace();
+            }
+
+            function rotateImage(index) {
+                state.images[index].rotation = (state.images[index].rotation + 90) % 360;
+                renderWorkspace();
+            }
+
+            function removeImage(index) {
+                state.images.splice(index, 1);
+                renderWorkspace();
+            }
+
+            // --- Clear All Confirmation Modal ---
+            clearAllBtn.addEventListener('click', () => {
+                confirmModal.classList.remove('hidden');
+                confirmModal.classList.add('flex');
+            });
+
+            cancelClearBtn.addEventListener('click', () => {
+                confirmModal.classList.add('hidden');
+                confirmModal.classList.remove('flex');
+            });
+
+            confirmClearBtn.addEventListener('click', () => {
+                state.images = [];
+                confirmModal.classList.add('hidden');
+                confirmModal.classList.remove('flex');
+                renderWorkspace();
+                showToast('Workspace cleared', 'info');
+            });
+
+            // --- Settings Pill Group Logic ---
+            function setupSettingGroup(groupId, settingKey, callback) {
+                const group = document.getElementById(groupId);
+                const buttons = group.querySelectorAll('.setting-btn');
+
+                const updateVisuals = () => {
+                    buttons.forEach(btn => {
+                        const isActive = btn.dataset.value === String(state.settings[settingKey]);
+                        if (isActive) {
+                            btn.className = 'setting-btn active py-2.5 px-2 rounded-xl text-xs font-semibold border border-indigo-500 bg-indigo-500/20 text-white shadow-sm shadow-indigo-500/20 transition-all flex items-center justify-center gap-1 cursor-pointer';
+                        } else {
+                            btn.className = 'setting-btn py-2.5 px-2 rounded-xl text-xs font-semibold border border-white/10 bg-slate-900/60 hover:bg-slate-800 text-slate-400 hover:text-slate-200 transition-all flex items-center justify-center gap-1 cursor-pointer';
+                        }
+                    });
+                };
+
+                buttons.forEach(btn => {
+                    btn.addEventListener('click', () => {
+                        const val = settingKey === 'margin' ? Number(btn.dataset.value) : btn.dataset.value;
+                        state.settings[settingKey] = val;
+                        updateVisuals();
+                        if (callback) callback(val);
+                    });
+                });
+
+                updateVisuals();
+            }
+
+            setupSettingGroup('pageSizeGroup', 'pageSize', (val) => {
+                const orientationSection = document.getElementById('orientationSection');
+                const orientationHint = document.getElementById('orientationHint');
+                if (val === 'fit') {
+                    orientationSection.classList.add('opacity-50', 'pointer-events-none');
+                    orientationHint.classList.remove('hidden');
+                } else {
+                    orientationSection.classList.remove('opacity-50', 'pointer-events-none');
+                    orientationHint.classList.add('hidden');
+                }
+            });
+            setupSettingGroup('orientationGroup', 'orientation');
+            setupSettingGroup('marginGroup', 'margin');
+
+            // Initialize Fit-to-Image orientation state
+            document.getElementById('orientationSection').classList.add('opacity-50', 'pointer-events-none');
+            document.getElementById('orientationHint').classList.remove('hidden');
+
+            // --- Helper: Bake Rotation & Convert WEBP/PNG to Clean Canvas DataURL ---
+            function renderOrientedCanvasDataUrl(imageItem) {
+                return new Promise((resolve) => {
+                    const img = new Image();
+                    img.onload = () => {
+                        const canvas = document.createElement('canvas');
+                        const ctx = canvas.getContext('2d');
+                        const angle = imageItem.rotation;
+
+                        if (angle === 90 || angle === 270) {
+                            canvas.width = img.naturalHeight;
+                            canvas.height = img.naturalWidth;
+                        } else {
+                            canvas.width = img.naturalWidth;
+                            canvas.height = img.naturalHeight;
+                        }
+
+                        // Fill white background so transparent PNGs don't turn black in JPEG compression
+                        ctx.fillStyle = '#ffffff';
+                        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+                        ctx.translate(canvas.width / 2, canvas.height / 2);
+                        ctx.rotate((angle * Math.PI) / 180);
+                        ctx.drawImage(img, -img.naturalWidth / 2, -img.naturalHeight / 2);
+
+                        resolve({
+                            dataUrl: canvas.toDataURL('image/jpeg', 0.92),
+                            width: canvas.width,
+                            height: canvas.height
+                        });
+                    };
+                    img.src = imageItem.dataUrl;
+                });
+            }
+
+            // --- Core PDF Generation Engine (jsPDF) ---
+            convertBtn.addEventListener('click', async () => {
+                if (state.images.length === 0) return;
+
+                const { jsPDF } = window.jspdf;
+                const { pageSize, orientation, margin } = state.settings;
+
+                // UI Loading State
+                convertBtn.disabled = true;
+                convertBtn.classList.add('opacity-75', 'cursor-not-allowed');
+                convertBtnText.textContent = 'Generating PDF...';
+                progressContainer.classList.remove('hidden');
+                progressBar.style.width = '5%';
+                progressPercent.textContent = '5%';
+
+                try {
+                    let doc = null;
+                    const total = state.images.length;
+
+                    for (let i = 0; i < total; i++) {
+                        progressLabel.textContent = `Processing page ${i + 1} of ${total}...`;
+                        const pct = Math.round(((i + 0.5) / total) * 90);
+                        progressBar.style.width = `${pct}%`;
+                        progressPercent.textContent = `${pct}%`;
+
+                        // Allow UI repaint
+                        await new Promise(r => setTimeout(r, 25));
+
+                        const processed = await renderOrientedCanvasDataUrl(state.images[i]);
+                        const imgW = processed.width;
+                        const imgH = processed.height;
+                        const isLandscapeImg = imgW > imgH;
+
+                        // Determine page orientation
+                        let pageOrientation = orientation;
+                        if (pageOrientation === 'auto' || pageSize === 'fit') {
+                            pageOrientation = isLandscapeImg ? 'landscape' : 'portrait';
+                        }
+
+                        // Determine page format (in mm)
+                        let formatSpec = pageSize;
+                        if (pageSize === 'fit') {
+                            // Convert pixels to mm at 96 DPI (1 px = 0.264583 mm) + margins
+                            const pxToMm = 0.264583;
+                            const contentW = imgW * pxToMm;
+                            const contentH = imgH * pxToMm;
+                            formatSpec = [contentW + margin * 2, contentH + margin * 2];
+                        }
+
+                        if (i === 0) {
+                            doc = new jsPDF({
+                                orientation: pageOrientation,
+                                unit: 'mm',
+                                format: formatSpec,
+                                compress: true
+                            });
+                        } else {
+                            doc.addPage(formatSpec, pageOrientation);
+                        }
+
+                        const pageWidth = doc.internal.pageSize.getWidth();
+                        const pageHeight = doc.internal.pageSize.getHeight();
+
+                        const availWidth = Math.max(10, pageWidth - margin * 2);
+                        const availHeight = Math.max(10, pageHeight - margin * 2);
+
+                        // Scale image proportionally to fit inside available area
+                        const imgRatio = imgW / imgH;
+                        const boxRatio = availWidth / availHeight;
+
+                        let finalW, finalH;
+                        if (imgRatio > boxRatio) {
+                            finalW = availWidth;
+                            finalH = availWidth / imgRatio;
+                        } else {
+                            finalH = availHeight;
+                            finalW = availHeight * imgRatio;
+                        }
+
+                        // Center image on page
+                        const x = (pageWidth - finalW) / 2;
+                        const y = (pageHeight - finalH) / 2;
+
+                        doc.addImage(processed.dataUrl, 'JPEG', x, y, finalW, finalH, undefined, 'FAST');
+                    }
+
+                    progressLabel.textContent = 'Finalizing download...';
+                    progressBar.style.width = '100%';
+                    progressPercent.textContent = '100%';
+
+                    // Sanitize filename
+                    let cleanName = pdfFilename.value.trim() || 'converted-photos';
+                    cleanName = cleanName.replace(/\.pdf$/i, '').replace(/[^a-zA-Z0-9_\-\s]/g, '_');
+
+                    doc.save(`${cleanName}.pdf`);
+                    showToast(`Downloaded "${cleanName}.pdf" successfully!`, 'success');
+
+                } catch (error) {
+                    console.error('PDF Generation Error:', error);
+                    showToast('Something went wrong while building the PDF.', 'error');
+                } finally {
+                    setTimeout(() => {
+                        convertBtn.disabled = false;
+                        convertBtn.classList.remove('opacity-75', 'cursor-not-allowed');
+                        convertBtnText.textContent = 'Convert & Download PDF';
+                        progressContainer.classList.add('hidden');
+                        progressBar.style.width = '0%';
+                    }, 600);
+                }
+            });
+        });
+    </script>
+</body>
+</html>
